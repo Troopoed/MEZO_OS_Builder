@@ -31,6 +31,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out"
           docker run --rm --platform linux/arm/v7 \
             -v "$GITHUB_WORKSPACE/piper-src:/src" \
             -v "$GITHUB_WORKSPACE/out:/out" \
@@ -42,13 +43,15 @@ jobs:
                 libarchive-dev libssl-dev
               cmake -S /src/libpiper -B /tmp/piper-build \
                 -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_INSTALL_PREFIX=/tmp/piper-install
+                -DCMAKE_INSTALL_PREFIX=/tmp/piper-install \
+                -DONNXRUNTIME_VERSION=1.14.1 \
+                -DONNXRUNTIME_URL=https://github.com/synesthesiam/prebuilt-apps/releases/download/v1.0/onnxruntime-linux-arm32-1.14.1.tgz
               cmake --build /tmp/piper-build --config Release -j2
               cmake --install /tmp/piper-build --config Release
               mkdir -p /out
               tar -C /tmp/piper-install -czf /out/piper-linux-armv7.tar.gz .
-              file /tmp/piper-install/bin/* || true
-              find /tmp/piper-install -maxdepth 4 -type f -print
+              find /tmp/piper-install -maxdepth 5 -type f -print
+              tar -tzf /out/piper-linux-armv7.tar.gz
             '
 
       - name: Upload ARMv7 package
