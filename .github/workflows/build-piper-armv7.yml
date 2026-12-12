@@ -1,0 +1,60 @@
+name: Build Piper for MEZO ARMv7
+
+on:
+  workflow_dispatch:
+    inputs:
+      piper_ref:
+        description: "Piper tag or branch"
+        required: true
+        default: "v1.9.1"
+
+permissions:
+  contents: read
+
+jobs:
+  build-armv7:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable ARM emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - name: Checkout Piper source
+        uses: actions/checkout@v4
+        with:
+          repository: OHF-Voice/piper1-gpl
+          ref: ${{ github.event.inputs.piper_ref }}
+          path: piper-src
+
+      - name: Build native ARMv7 binaries
+        shell: bash
+        run: |
+          set -euxo pipefail
+          docker run --rm --platform linux/arm/v7 \
+            -v "$GITHUB_WORKSPACE/piper-src:/src" \
+            -v "$GITHUB_WORKSPACE/out:/out" \
+            arm32v7/debian:trixie bash -lc '
+              set -euxo pipefail
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                build-essential cmake git ca-certificates curl pkg-config \
+                libarchive-dev libssl-dev
+              cmake -S /src/libpiper -B /tmp/piper-build \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX=/tmp/piper-install
+              cmake --build /tmp/piper-build --config Release -j2
+              cmake --install /tmp/piper-build --config Release
+              mkdir -p /out
+              tar -C /tmp/piper-install -czf /out/piper-linux-armv7.tar.gz .
+              file /tmp/piper-install/bin/* || true
+              find /tmp/piper-install -maxdepth 4 -type f -print
+            '
+
+      - name: Upload ARMv7 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: piper-linux-armv7
+          path: out/piper-linux-armv7.tar.gz
+          if-no-files-found: error
+          retention-days: 14
