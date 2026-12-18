@@ -58,7 +58,7 @@ jobs:
             -DLLAMA_BUILD_EXAMPLES=OFF \
             -DLLAMA_BUILD_TOOLS=ON \
             -DLLAMA_BUILD_APP=OFF \
-            -DLLAMA_BUILD_SERVER=OFF
+            -DLLAMA_BUILD_SERVER=ON
 
       - name: Build llama-cli
         working-directory: llama.cpp
