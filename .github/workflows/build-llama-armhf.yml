@@ -1,0 +1,84 @@
+name: Build llama.cpp for MEZO ARMhf
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-armhf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout MEZO repository
+        uses: actions/checkout@v4
+
+      - name: Install ARMhf cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf binutils-arm-linux-gnueabihf file
+
+      - name: Checkout llama.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          path: llama.cpp
+          submodules: recursive
+
+      - name: Configure cross compilation
+        working-directory: llama.cpp
+        run: |
+          cat > armhf-toolchain.cmake <<'EOF'
+          set(CMAKE_SYSTEM_NAME Linux)
+          set(CMAKE_SYSTEM_PROCESSOR armv7l)
+          set(CMAKE_C_COMPILER arm-linux-gnueabihf-gcc)
+          set(CMAKE_CXX_COMPILER arm-linux-gnueabihf-g++)
+          set(CMAKE_AR arm-linux-gnueabihf-ar)
+          set(CMAKE_RANLIB arm-linux-gnueabihf-ranlib)
+          set(CMAKE_STRIP arm-linux-gnueabihf-strip)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+          EOF
+          cmake -S . -B build-armhf -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=armhf-toolchain.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS="-march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard" \
+            -DCMAKE_CXX_FLAGS="-march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard" \
+            -DGGML_NATIVE=OFF \
+            -DGGML_OPENMP=OFF \
+            -DGGML_CPU_ARM_ARCH=armv7-a \
+            -DGGML_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=ON \
+            -DLLAMA_BUILD_SERVER=OFF
+
+      - name: Build llama-cli
+        working-directory: llama.cpp
+        run: cmake --build build-armhf --target llama-cli --parallel 2
+
+      - name: Verify ARMhf executable
+        working-directory: llama.cpp
+        run: |
+          file build-armhf/bin/llama-cli
+          arm-linux-gnueabihf-readelf -h build-armhf/bin/llama-cli | grep -E 'Class:|Machine:'
+          mkdir -p ../mezo-llama-armhf
+          cp build-armhf/bin/llama-cli ../mezo-llama-armhf/
+          cp build-armhf/bin/*.so* ../mezo-llama-armhf/ 2>/dev/null || true
+          cat > ../mezo-llama-armhf/README.txt <<'EOF'
+          MEZO llama.cpp ARMhf build
+          Target: Raspberry Pi Zero 2 W, Raspberry Pi OS 32-bit (armhf)
+          CPU flags: ARMv7-A, NEON, VFPv4, hard-float
+          Start with: ./llama-cli --help
+          This artifact contains the CLI runtime only. It does not contain model weights.
+          EOF
+
+      - name: Upload ARMhf runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: mezo-llama-armhf
+          path: mezo-llama-armhf/
+          if-no-files-found: error
+          retention-days: 7
